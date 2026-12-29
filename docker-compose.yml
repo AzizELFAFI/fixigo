@@ -1,0 +1,63 @@
+name: fixigo-category
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: catalogue_db
+      MYSQL_USER: catalogue
+      MYSQL_PASSWORD: catalogue_demo
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    volumes: [catalogue-data:/var/lib/mysql]
+    ports: ["127.0.0.1:3316:3306"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.3.1
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: keycloak_demo
+      JAVA_OPTS_APPEND: "-Xmx384m"
+    ports: ["127.0.0.1:8281:8080"]
+    volumes:
+      - auth-data:/opt/keycloak/data
+      - ./auth:/opt/keycloak/data/import:ro
+
+  catalogue-service:
+    build: ./Backend/catalogue-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/catalogue_db?allowPublicKeyRetrieval=true&useSSL=false
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/FixiGo/protocol/openid-connect/certs
+      JAVA_TOOL_OPTIONS: "-Xmx320m"
+    ports: ["127.0.0.1:8286:8086"]
+    depends_on:
+      mysql:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    restart: on-failure
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8086/actuator/health | grep -q UP"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+
+  frontend:
+    build: ./Frontend
+    ports: ["127.0.0.1:5274:80"]
+    depends_on:
+      catalogue-service:
+        condition: service_healthy
+
+  adminer:
+    image: adminer:5
+    ports: ["127.0.0.1:8282:8080"]
+    environment:
+      ADMINER_DEFAULT_SERVER: mysql
+volumes:
+  catalogue-data:
+  auth-data:
