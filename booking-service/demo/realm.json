@@ -1,0 +1,87 @@
+{
+  "realm": "booking",
+  "enabled": true,
+  "sslRequired": "none",
+  "roles": {
+    "realm": [
+      {
+        "name": "CLIENT"
+      },
+      {
+        "name": "ARTISAN"
+      },
+      {
+        "name": "ADMIN"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "booking-local",
+      "publicClient": true,
+      "directAccessGrantsEnabled": true,
+      "standardFlowEnabled": false,
+      "defaultClientScopes": [
+        "roles",
+        "profile",
+        "email"
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "client",
+      "enabled": true,
+      "email": "client@example.test",
+      "firstName": "Demo",
+      "lastName": "client",
+      "emailVerified": true,
+      "realmRoles": [
+        "CLIENT"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "client-demo",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "artisan",
+      "enabled": true,
+      "email": "artisan@example.test",
+      "firstName": "Demo",
+      "lastName": "artisan",
+      "emailVerified": true,
+      "realmRoles": [
+        "ARTISAN"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "artisan-demo",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "admin",
+      "enabled": true,
+      "email": "admin@example.test",
+      "firstName": "Demo",
+      "lastName": "admin",
+      "emailVerified": true,
+      "realmRoles": [
+        "ADMIN"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "admin-demo",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,64 @@
+name: fixigo-booking-local
+services:
+  database:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: booking_db
+      POSTGRES_USER: booking
+      POSTGRES_PASSWORD: booking_local
+    volumes: [booking-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U booking -d booking_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 25
+  explorer:
+    image: adminer:latest
+    ports: ["127.0.0.1:18083:8080"]
+    environment:
+      ADMINER_DEFAULT_SERVER: database
+    depends_on:
+      database: {condition: service_healthy}
+  broker:
+    image: rabbitmq:3-management-alpine
+    ports: ["127.0.0.1:15675:15672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+  identity:
+    image: quay.io/keycloak/keycloak:26.3.1
+    command: ["start-dev", "--import-realm"]
+    volumes: ["./demo/realm.json:/opt/keycloak/data/import/booking-realm.json:ro"]
+    environment:
+      KC_HOSTNAME: http://identity:8080
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/localhost/8080'"]
+      interval: 5s
+      timeout: 4s
+      retries: 60
+  api:
+    build: ./backend
+    environment:
+      SPRING_PROFILES_ACTIVE: demo
+      SPRING_DATASOURCE_URL: jdbc:postgresql://database:5432/booking_db
+      SPRING_RABBITMQ_HOST: broker
+      KEYCLOAK_ISSUER_URI: http://identity:8080/realms/booking
+      KEYCLOAK_JWKS_URI: http://identity:8080/realms/booking/protocol/openid-connect/certs
+    depends_on:
+      database: {condition: service_healthy}
+      broker: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8087/actuator/health | grep -q UP"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+  web:
+    build: ./frontend
+    ports: ["127.0.0.1:15175:80"]
+    depends_on:
+      api: {condition: service_healthy}
+      identity: {condition: service_healthy}
+volumes:
+  booking-data: {}
