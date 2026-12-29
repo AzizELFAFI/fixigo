@@ -1,10 +1,40 @@
+# Build
+target/
+build/
+!.mvn/wrapper/maven-wrapper.jar
+*.class
 
-###> symfony/framework-bundle ###
-/.env.local
-/.env.local.php
-/.env.*.local
-/config/secrets/prod/prod.decrypt.private.php
-/public/bundles/
-/var/
-/vendor/
-###< symfony/framework-bundle ###
+# Node
+node_modules/
+dist/
+npm-debug.log*
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+.factorypath
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+*.local
+application-local.properties
+.local_secrets.json
+
+# OS / logs
+.DS_Store
+Thumbs.db
+*.log
+
+# H2 files / build logs
+data/
+*.mv.db
+build.log
+
+# Vite cache
+.vite/

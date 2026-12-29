@@ -1,0 +1,287 @@
+name: fixigo-awd
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: booking_db
+      POSTGRES_USER: booking
+      POSTGRES_PASSWORD: booking_local
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: ["booking-pg:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U booking -d booking_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    networks: [fixigo-net]
+
+  catalogue-mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: catalogue_db
+      MYSQL_USER: catalogue
+      MYSQL_PASSWORD: catalogue_local
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    ports: ["127.0.0.1:3309:3306"]
+    volumes: ["catalogue-mysql-data:/var/lib/mysql"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 25
+    restart: unless-stopped
+    networks: [fixigo-net]
+
+  adminer:
+    image: adminer:5
+    ports: ["127.0.0.1:8081:8080"]
+    environment:
+      ADMINER_DEFAULT_SERVER: catalogue-mysql
+    restart: unless-stopped
+    networks: [fixigo-net]
+
+  mongo-express:
+    image: mongo-express:1.0.2-20
+    ports: ["127.0.0.1:8082:8081"]
+    environment:
+      ME_CONFIG_MONGODB_URL: mongodb://mongodb:27017/
+      ME_CONFIG_BASICAUTH_ENABLED: "true"
+      ME_CONFIG_BASICAUTH_USERNAME: fixigo
+      ME_CONFIG_BASICAUTH_PASSWORD: mongo_local
+      ME_CONFIG_OPTIONS_READONLY: "true"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [fixigo-net]
+
+  mysql:
+    image: mysql:8.0
+    volumes: ["payment-data:/var/lib/mysql"]
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: payment_db
+    ports:
+      - "127.0.0.1:3308:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+    networks:
+      - fixigo-net
+
+  mongodb:
+    image: mongo:7
+    volumes: ["mongo-data:/data/db"]
+    ports:
+      - "127.0.0.1:27018:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ ping: 1 }).ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+    networks:
+      - fixigo-net
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    ports:
+      - "127.0.0.1:5673:5672"
+      - "127.0.0.1:15673:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+    networks:
+      - fixigo-net
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.3.1
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      JAVA_OPTS_APPEND: "-Xmx384m -Xms192m"
+    ports:
+      - "127.0.0.1:8181:8080"
+    volumes:
+      - keycloak-data:/opt/keycloak/data
+      - ./Backend/api-gateway/keycloak:/opt/keycloak/data/import:ro
+    restart: unless-stopped
+    networks:
+      - fixigo-net
+
+  eureka-server:
+    build: ./Backend/eureka-server
+    ports:
+      - "127.0.0.1:8762:8761"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms128m"
+    restart: unless-stopped
+    networks:
+      - fixigo-net
+
+  catalogue-service:
+    build: ./Backend/catalogue-service
+    ports:
+      - "127.0.0.1:8186:8086"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://catalogue-mysql:3306/catalogue_db?allowPublicKeyRetrieval=true&useSSL=false
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms128m"
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      KEYCLOAK_ISSUER_URI: http://localhost:8181/realms/FixiGo
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/FixiGo/protocol/openid-connect/certs
+    depends_on:
+      eureka-server:
+        condition: service_started
+      catalogue-mysql:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - fixigo-net
+
+  booking-service:
+    build: ./Backend/booking-service
+    ports:
+      - "127.0.0.1:8187:8087"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/booking_db
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms128m"
+      EUREKA_URL: http://eureka-server:8761/eureka/
+      SPRING_RABBITMQ_HOST: rabbitmq
+      KEYCLOAK_ISSUER_URI: http://localhost:8181/realms/FixiGo
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/FixiGo/protocol/openid-connect/certs
+    depends_on:
+      eureka-server:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - fixigo-net
+
+  review-service:
+    build: ./Backend/review-service
+    ports:
+      - "127.0.0.1:8188:8088"
+    environment:
+      MONGO_URI: mongodb://mongodb:27017/review_db
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms128m"
+      EUREKA_URL: http://eureka-server:8761/eureka/
+      SPRING_RABBITMQ_HOST: rabbitmq
+      KEYCLOAK_ISSUER_URI: http://localhost:8181/realms/FixiGo
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/FixiGo/protocol/openid-connect/certs
+    depends_on:
+      eureka-server:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - fixigo-net
+
+  availability-service:
+    build: ./Backend/availability-service
+    ports:
+      - "127.0.0.1:8189:8089"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms128m"
+      EUREKA_URL: http://eureka-server:8761/eureka/
+      MONGO_URI: mongodb://mongodb:27017/fixigo_availability
+      SPRING_RABBITMQ_HOST: rabbitmq
+      KEYCLOAK_ISSUER_URI: http://localhost:8181/realms/FixiGo
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/FixiGo/protocol/openid-connect/certs
+    depends_on:
+      eureka-server:
+        condition: service_started
+      mongodb:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - fixigo-net
+
+  payment-service:
+    build: ./Backend/payment-service
+    ports:
+      - "127.0.0.1:8194:8094"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms128m"
+      SPRING_PROFILES_ACTIVE: real
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/payment_db?createDatabaseIfNotExist=true&allowPublicKeyRetrieval=true&useSSL=false
+      SPRING_DATASOURCE_USERNAME: root
+      DB_PASSWORD: root
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      SPRING_RABBITMQ_HOST: rabbitmq
+      KEYCLOAK_ISSUER_URI: http://localhost:8181/realms/FixiGo
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/FixiGo/protocol/openid-connect/certs
+    depends_on:
+      eureka-server:
+        condition: service_started
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - fixigo-net
+
+  api-gateway:
+    build: ./Backend/api-gateway
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -T 4 -O /dev/null http://127.0.0.1:9000/api/offers && wget -q -T 4 -O /dev/null http://127.0.0.1:9000/api/reviews"]
+      interval: 10s
+      timeout: 10s
+      retries: 24
+      start_period: 40s
+    ports:
+      - "127.0.0.1:9090:9000"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms128m"
+      EUREKA_URL: http://eureka-server:8761/eureka/
+      KEYCLOAK_ISSUER_URI: http://localhost:8181/realms/FixiGo
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/FixiGo/protocol/openid-connect/certs
+    depends_on:
+      - eureka-server
+      - keycloak
+    restart: unless-stopped
+    networks:
+      - fixigo-net
+
+  frontend:
+    build:
+      context: ./Frontend
+      args:
+        VITE_GATEWAY_URL: http://localhost:9090
+        VITE_KEYCLOAK_BASE_URL: http://localhost:8181
+    ports:
+      - "127.0.0.1:5174:80"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - fixigo-net
+
+networks:
+  fixigo-net:
+    driver: bridge
+
+volumes:
+  mongo-data:
+  booking-pg:
+  catalogue-mysql-data:
+  payment-data:
+  keycloak-data:
