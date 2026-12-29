@@ -1,0 +1,55 @@
+name: fixigo-review-local
+services:
+  database:
+    image: mongo:7
+    volumes: [review-data:/data/db]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 25
+  explorer:
+    image: mongo-express:1.0.2-20
+    ports: ["127.0.0.1:18082:8081"]
+    environment:
+      ME_CONFIG_MONGODB_URL: mongodb://database:27017/
+      ME_CONFIG_BASICAUTH_ENABLED: "true"
+      ME_CONFIG_BASICAUTH_USERNAME: review
+      ME_CONFIG_BASICAUTH_PASSWORD: review-demo
+      ME_CONFIG_OPTIONS_READONLY: "true"
+    depends_on:
+      database: {condition: service_healthy}
+  identity:
+    image: quay.io/keycloak/keycloak:26.3.1
+    command: ["start-dev", "--import-realm"]
+    volumes: ["./demo/realm.json:/opt/keycloak/data/import/review-realm.json:ro"]
+    environment:
+      KC_HOSTNAME: http://identity:8080
+      KC_HEALTH_ENABLED: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/localhost/8080'"]
+      interval: 5s
+      timeout: 4s
+      retries: 60
+  api:
+    build: ./backend
+    environment:
+      SPRING_PROFILES_ACTIVE: demo
+      MONGO_URI: mongodb://database:27017/review_db
+      KEYCLOAK_ISSUER_URI: http://identity:8080/realms/review
+      KEYCLOAK_JWKS_URI: http://identity:8080/realms/review/protocol/openid-connect/certs
+    depends_on:
+      database: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8088/actuator/health | grep -q UP"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+  web:
+    build: ./frontend
+    ports: ["127.0.0.1:15174:80"]
+    depends_on:
+      api: {condition: service_healthy}
+      identity: {condition: service_healthy}
+volumes:
+  review-data: {}
