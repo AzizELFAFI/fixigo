@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import { api, getSavedUser } from './api'
+import Registration, { ArtisanApplication } from './Registration'
 import { handleKeycloakCallback, logoutKeycloakRedirect, startKeycloakLogin } from './keycloak'
 
 function hasRole(user, allowed) {
@@ -35,7 +36,12 @@ function RequireRole({ user, roles, children }) {
 
 function AuthBar({ user }) {
   if (!user) {
-    return <button className="btn sm" onClick={() => startKeycloakLogin()}>Connexion</button>
+    return (
+      <div className="row">
+        <NavLink className="btn sm outline" to="/inscription">Inscription</NavLink>
+        <button className="btn sm" onClick={() => startKeycloakLogin()}>Connexion</button>
+      </div>
+    )
   }
   return (
     <div className="row">
@@ -45,7 +51,7 @@ function AuthBar({ user }) {
   )
 }
 
-function ClientHome({ user }) {
+function ClientHome({ user, mayReserve }) {
   const [offers, setOffers] = useState([])
   const [categories, setCategories] = useState([])
   const [reviews, setReviews] = useState([])
@@ -92,7 +98,7 @@ function ClientHome({ user }) {
   }
 
   useEffect(() => {
-    if (!bookingOffer) return
+    if (!bookingOffer || !mayReserve) return
     let active = true
     setLoadingSlots(true)
     setSlotFailure(false)
@@ -110,9 +116,9 @@ function ClientHome({ user }) {
       .catch(() => { if (active) setSlotFailure(true) })
       .finally(() => { if (active) setLoadingSlots(false) })
     return () => { active = false }
-  }, [bookingOffer, refreshSlots])
+  }, [bookingOffer, refreshSlots, mayReserve])
 
-  const canBook = !loadingSlots && !submitting && freeSlots.some(s => s.id === slotId)
+  const canBook = mayReserve && !loadingSlots && !submitting && freeSlots.some(s => s.id === slotId)
   const confirmBooking = async (e) => {
     e.preventDefault()
     if (!user) return setMsg({ err: true, text: 'Connectez-vous via Keycloak pour réserver.' })
@@ -150,7 +156,7 @@ function ClientHome({ user }) {
             {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
           <button className="btn" onClick={load}>Filtrer</button>
-          {user && hasRole(user, ['CLIENT', 'ADMIN']) && (
+          {(hasRole(user, ['ADMIN']) || (hasRole(user, ['CLIENT']) && !hasRole(user, ['ARTISAN']))) && (
             <button className="btn outline" onClick={() => navigate('/client')}>Mes réservations</button>
           )}
         </div>
@@ -158,7 +164,7 @@ function ClientHome({ user }) {
 
       {msg && <div className={`alert ${msg.err ? 'err' : ''}`}>{msg.text}</div>}
 
-      {bookingOffer && (
+      {bookingOffer && mayReserve && (
         <div className="card section-gap" style={{ border: '2px solid var(--turq)' }}>
           <h3>Confirmer la réservation : {bookingOffer.title} ({bookingOffer.price} DT)</h3>
           <form onSubmit={confirmBooking} className="form-grid">
@@ -206,9 +212,11 @@ function ClientHome({ user }) {
               )}
               <div className="row between">
                 <span className="price">{o.price} DT</span>
-                <button className="btn sm" disabled={submitting} onClick={() => user ? openBooking(o) : startKeycloakLogin()}>
-                  Réserver
-                </button>
+                {(!user || mayReserve) && (
+                  <button className="btn sm" disabled={submitting} onClick={() => user ? openBooking(o) : startKeycloakLogin()}>
+                    Réserver
+                  </button>
+                )}
               </div>
             </div>
           )
@@ -997,6 +1005,7 @@ function AdminSpace({ user }) {
 
 export default function App() {
   const [user, setUser] = useState(getSavedUser())
+  const navigate = useNavigate()
   const [authMsg, setAuthMsg] = useState(null)
 
   useEffect(() => {
@@ -1004,15 +1013,35 @@ export default function App() {
       .then((u) => {
         if (u) {
           setUser(u)
+          if (['/artisan', '/inscription/artisan'].includes(u.next)) navigate(u.next)
           setAuthMsg(`Connecté via Keycloak OIDC (PKCE) : ${u.username} (${u.roles.join(', ')})`)
         }
       })
       .catch((e) => setAuthMsg('Erreur callback Keycloak : ' + e.message))
-  }, [])
+  }, [navigate])
 
-  const isClient = hasRole(user, ['CLIENT', 'ADMIN'])
-  const isArtisan = hasRole(user, ['ARTISAN', 'ADMIN'])
+  const [application, setApplication] = useState(null)
+
+  useEffect(() => {
+    if (!user || !user.roles.includes('CLIENT') || user.roles.includes('ARTISAN')) return
+    let active = true
+    api.get('/api/professionals/application')
+      .then(({ data }) => {
+        if (active) setApplication({ username: user.username, status: data.status })
+      })
+      .catch((err) => {
+        if (active && err.response?.status === 404) setApplication({ username: user.username, status: null })
+      })
+    return () => { active = false }
+  }, [user])
+
+  const ownApplication = user && application?.username === user.username ? application : null
+  const approvedArtisan = ownApplication?.status === 'APPROVED'
+  const artisanUser = approvedArtisan ? { ...user, roles: [...user.roles, 'ARTISAN'] } : user
+  const isClient = hasRole(user, ['ADMIN']) || (hasRole(user, ['CLIENT']) && !hasRole(artisanUser, ['ARTISAN']))
+  const isArtisan = hasRole(artisanUser, ['ARTISAN', 'ADMIN'])
   const isAdmin = hasRole(user, ['ADMIN'])
+  const mayReserve = isAdmin || (isClient && ownApplication?.status === null)
 
   return (
     <>
@@ -1022,6 +1051,7 @@ export default function App() {
           <NavLink to="/" end>Catalogue</NavLink>
           { isClient && <NavLink to="/client">Espace Client</NavLink>}
           { isArtisan && <NavLink to="/artisan">Espace Artisan</NavLink>}
+          { isClient && !isArtisan && <NavLink to="/inscription/artisan">Devenir artisan</NavLink>}
           { isAdmin && <NavLink to="/admin">Administration</NavLink>}
         </div>}
         <AuthBar user={user} />
@@ -1029,9 +1059,11 @@ export default function App() {
       <div className="container">
         {authMsg && <div className="alert">{authMsg}</div>}
         <Routes>
-          <Route path="/" element={<ClientHome user={user} />} />
+          <Route path="/" element={<ClientHome user={artisanUser} mayReserve={mayReserve} />} />
+          <Route path="/inscription" element={<Registration user={user} />} />
+          <Route path="/inscription/artisan" element={<ArtisanApplication user={artisanUser} onStatus={(status) => setApplication({ username: user?.username, status })} />} />
           <Route path="/client" element={<RequireRole user={user} roles={['CLIENT', 'ADMIN']}><ClientSpace user={user} /></RequireRole>} />
-          <Route path="/artisan" element={<RequireRole user={user} roles={['ARTISAN', 'ADMIN']}><ArtisanSpace user={user} /></RequireRole>} />
+          <Route path="/artisan" element={<RequireRole user={artisanUser} roles={['ARTISAN', 'ADMIN']}><ArtisanSpace user={artisanUser} /></RequireRole>} />
           <Route path="/admin" element={<RequireRole user={user} roles={['ADMIN']}><AdminSpace user={user} /></RequireRole>} />
         </Routes>
       </div>

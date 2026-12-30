@@ -34,10 +34,8 @@ GW -> GW : Valider JWT Keycloak
 GW -> BK : POST /api/bookings
 BK -> CAT : OpenFeign GET /api/offers/{offerId}
 CAT --> BK : OfferResponse (price, professionalId, title)
-group Créneau obligatoire
-  BK -> AV : GET /api/slots/{slotId}
-  AV --> BK : Artisan, horaire et disponibilité
-  BK -> AV : OpenFeign POST /api/slots/{slotId}/block?bookingId=...
+opt slotId fourni
+  BK -> AV : OpenFeign PATCH /api/slots/{slotId}/block?bookingId=...
   AV --> BK : Slot bloque (ou 409 si deja pris)
 end
 BK -> BK : Sauvegarder Booking (PENDING) + History

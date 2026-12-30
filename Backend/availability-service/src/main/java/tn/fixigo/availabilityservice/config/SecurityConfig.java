@@ -1,6 +1,10 @@
 package tn.fixigo.availabilityservice.config;
 
 import org.springframework.context.annotation.Bean;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -24,6 +28,25 @@ import java.util.Map;
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
+    private final RestClient catalogue;
+
+    public SecurityConfig(@Value("${fixigo.catalogue-url:http://localhost:8186}") String catalogueUrl) {
+        var requests = new SimpleClientHttpRequestFactory();
+        requests.setConnectTimeout(700);
+        requests.setReadTimeout(1200);
+        catalogue = RestClient.builder().baseUrl(catalogueUrl).requestFactory(requests).build();
+    }
+
+    private boolean approvedArtisan(String token) {
+        try {
+            var application = catalogue.get().uri("/api/professionals/application")
+                    .headers(headers -> headers.setBearerAuth(token))
+                    .retrieve().body(Map.class);
+            return application != null && "APPROVED".equals(application.get("status"));
+        } catch (RestClientException error) {
+            return false;
+        }
+    }
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -48,6 +71,11 @@ public class SecurityConfig {
                 for (Object r : roles) {
                     authorities.add(new SimpleGrantedAuthority("ROLE_" + r.toString().toUpperCase()));
                 }
+            }
+            if (authorities.contains(new SimpleGrantedAuthority("ROLE_CLIENT"))
+                    && !authorities.contains(new SimpleGrantedAuthority("ROLE_ARTISAN"))
+                    && approvedArtisan(jwt.getTokenValue())) {
+                authorities.add(new SimpleGrantedAuthority("ROLE_ARTISAN"));
             }
             return authorities;
         });

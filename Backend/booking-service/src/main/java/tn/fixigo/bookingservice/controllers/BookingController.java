@@ -29,8 +29,8 @@ public class BookingController {
     @PostMapping
     @Operation(summary = "Creer une reservation (verifie l'offre via catalogue-service et bloque le creneau obligatoire)")
     public ResponseEntity<BookingResponse> create(@Valid @RequestBody CreateBookingRequest req, Authentication auth) {
-        // Un client ne peut creer une reservation que pour lui-meme (clientId = preferred_username du JWT)
-        if (!access.hasRole(auth, "ADMIN") && !access.hasRole(auth, "ARTISAN")) {
+        // Seul un administrateur peut créer une réservation pour un autre client.
+        if (!access.hasRole(auth, "ADMIN")) {
             String u = access.username(auth);
             if (u != null && !u.equals(req.clientId())) {
                 req = new CreateBookingRequest(u, req.offerId(), req.slotId(), req.scheduledAt(), req.address(), req.notes());

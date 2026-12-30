@@ -10,6 +10,7 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
+import tn.fixigo.catalogueservice.repositories.ProfessionalRepository;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -23,6 +24,11 @@ import java.util.Map;
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
+    private final ProfessionalRepository professionals;
+
+    public SecurityConfig(ProfessionalRepository professionals) {
+        this.professionals = professionals;
+    }
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -31,6 +37,7 @@ public class SecurityConfig {
             .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/actuator/**", "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
+                .requestMatchers("/api/professionals/application").hasAnyRole("CLIENT", "ARTISAN")
                 .requestMatchers(HttpMethod.GET, "/api/offers/mine", "/api/professionals/me").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/**").permitAll()
                 .requestMatchers("/api/professionals", "/api/professionals/**").hasRole("ADMIN")
@@ -54,8 +61,16 @@ public class SecurityConfig {
                     authorities.add(new SimpleGrantedAuthority("ROLE_" + r.toString().toUpperCase()));
                 }
             }
+            if (hasRole(authorities, "CLIENT") && !hasRole(authorities, "ARTISAN")
+                    && professionals.existsByKeycloakUserIdAndStatus(jwt.getSubject(), "APPROVED")) {
+                authorities.add(new SimpleGrantedAuthority("ROLE_ARTISAN"));
+            }
             return authorities;
         });
         return converter;
+    }
+
+    private boolean hasRole(Collection<GrantedAuthority> authorities, String role) {
+        return authorities.stream().anyMatch(authority -> authority.getAuthority().equals("ROLE_" + role));
     }
 }

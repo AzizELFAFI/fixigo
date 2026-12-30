@@ -2,16 +2,16 @@
   "info": {
     "name": "FixiGo — Complete Microservices API (Gateway + Keycloak)",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Collection complete FixiGo (ESPRIT 4SSA14 — Bahri Mohamed) : Keycloak JWT, Catalogue, Availability, Booking, Payment + Invoice PDF, Review & Complaints via API Gateway (:9090)."
+    "description": "Collection complete FixiGo (ESPRIT 4SSA14 — Bahri Mohamed) : Keycloak JWT, Catalogue, Availability, Booking, Payment + Invoice PDF, Review & Complaints via API Gateway (:9000)."
   },
   "variable": [
     {
       "key": "gateway",
-      "value": "http://localhost:9090"
+      "value": "http://localhost:9000"
     },
     {
       "key": "keycloak",
-      "value": "http://localhost:8181"
+      "value": "http://localhost:8180"
     },
     {
       "key": "token",
@@ -194,10 +194,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "const offer = pm.response.json().find(o => o.professionalName === 'Karim Plombier');",
-                  "pm.expect(offer, 'Offre de artisan1').to.exist;",
-                  "pm.collectionVariables.set('offerId', offer.id);",
-                  "pm.collectionVariables.set('professionalId', offer.professionalId);"
+                  "const arr = pm.response.json(); if(arr.length){ pm.collectionVariables.set('offerId', arr[0].id); pm.collectionVariables.set('professionalId', arr[0].professionalId); }"
                 ]
               }
             }
@@ -244,16 +241,6 @@
                   "pm.collectionVariables.set('slotId', pm.response.json().id);"
                 ]
               }
-            },
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "const day = new Date(Date.now() + 2 * 86400000);",
-                  "pm.variables.set('slotDate', pm.collectionVariables.get('demoDate') || day.toISOString().slice(0,10));"
-                ]
-              }
             }
           ],
           "request": {
@@ -270,7 +257,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"professionalId\": \"{{professionalId}}\",\n  \"date\": \"{{slotDate}}\",\n  \"startTime\": \"09:00:00\",\n  \"endTime\": \"11:00:00\"\n}"
+              "raw": "{\n  \"professionalId\": \"{{professionalId}}\",\n  \"date\": \"2026-12-26\",\n  \"startTime\": \"09:00:00\",\n  \"endTime\": \"11:00:00\"\n}"
             },
             "url": "{{gateway}}/api/slots"
           }

@@ -27,6 +27,8 @@ public class Professional {
     /** Nom d'utilisateur Keycloak (preferred_username) lie a cet artisan, ex. artisan1 */
     @Column(unique = true, length = 100)
     private String username;
+    @Column(unique = true, length = 100)
+    private String keycloakUserId;
     @Column(length = 1000)
     private String bio;
 }

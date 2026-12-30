@@ -40,12 +40,21 @@ export function parseJwtUser(accessToken) {
   }
 }
 
-export async function startKeycloakLogin() {
+export function startKeycloakLogin(next = '/') {
+  return startKeycloakFlow(KEYCLOAK_AUTH_URL, next)
+}
+
+export function startKeycloakRegistration(next) {
+  return startKeycloakFlow(OIDC_BASE + '/registrations', next)
+}
+
+async function startKeycloakFlow(endpoint, next) {
   const verifier = randomString(48)
   const challenge = await sha256(verifier)
   const state = randomString(16)
   sessionStorage.setItem('fixigo_pkce_verifier', verifier)
   sessionStorage.setItem('fixigo_pkce_state', state)
+  sessionStorage.setItem('fixigo_login_next', next)
   const redirectUri = window.location.origin + '/'
   const params = new URLSearchParams({
     client_id: KEYCLOAK_CLIENT_ID,
@@ -56,7 +65,7 @@ export async function startKeycloakLogin() {
     code_challenge_method: 'S256',
     state
   })
-  window.location.href = `${KEYCLOAK_AUTH_URL}?${params.toString()}`
+  window.location.href = `${endpoint}?${params.toString()}`
 }
 
 export async function handleKeycloakCallback() {
@@ -68,6 +77,8 @@ export async function handleKeycloakCallback() {
   const savedState = sessionStorage.getItem('fixigo_pkce_state')
   const verifier = sessionStorage.getItem('fixigo_pkce_verifier')
   sessionStorage.removeItem('fixigo_pkce_state')
+  const next = sessionStorage.getItem('fixigo_login_next')
+  sessionStorage.removeItem('fixigo_login_next')
   sessionStorage.removeItem('fixigo_pkce_verifier')
 
   // Clean query params from URL bar
@@ -103,7 +114,7 @@ export async function handleKeycloakCallback() {
   localStorage.setItem('fixigo_token', data.access_token)
   if (data.id_token) localStorage.setItem('fixigo_id_token', data.id_token)
   localStorage.setItem('fixigo_user', JSON.stringify(user))
-  return { ...user, token: data.access_token }
+  return { ...user, token: data.access_token, next }
 }
 
 export function logoutKeycloakRedirect() {

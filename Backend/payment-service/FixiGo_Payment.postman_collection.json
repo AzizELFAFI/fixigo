@@ -2,13 +2,13 @@
   "info": {
     "_postman_id": "fixigo-payment-0001",
     "name": "FixiGo_Payment",
-    "description": "Paiement simulé sur le service local Docker (8194). En profil real, utiliser le bookingId d’une réservation terminée et non payée. Les scénarios mock nécessitent le profil mock.",
+    "description": "Collection Postman du microservice Paiements FixiGo (payment-service, port 8094). Executer les requetes dans l'ordre : 01 enregistre paymentId et invoiceId. Si bookingId est deja paye, mettre un nouveau UUID dans la variable bookingId.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
     {
       "key": "baseUrl",
-      "value": "http://localhost:8194"
+      "value": "http://localhost:8094"
     },
     {
       "key": "bookingId",

@@ -3,14 +3,20 @@ package tn.fixigo.catalogueservice.controllers;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import org.springframework.dao.DataIntegrityViolationException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import tn.fixigo.catalogueservice.services.ArtisanIdentity;
 import tn.fixigo.catalogueservice.dto.Dtos.*;
 import tn.fixigo.catalogueservice.entities.Professional;
+import tn.fixigo.catalogueservice.exceptions.GlobalExceptionHandler.ConflictException;
 import tn.fixigo.catalogueservice.exceptions.GlobalExceptionHandler.NotFoundException;
 import tn.fixigo.catalogueservice.repositories.ProfessionalRepository;
 
@@ -27,15 +33,53 @@ public class ProfessionalController {
     private final ProfessionalRepository repo;
     private final ArtisanIdentity identity;
 
+    public record ArtisanApplication(@NotBlank @Size(max = 100) String city) {}
+
+    @GetMapping("/application")
+    public ProfessionalResponse myApplication(JwtAuthenticationToken auth) {
+        return repo.findByKeycloakUserId(auth.getToken().getSubject())
+                .map(ProfessionalResponse::from)
+                .orElseThrow(() -> new NotFoundException("Aucune demande artisan."));
+    }
+
+    @PostMapping("/application")
+    public ResponseEntity<ProfessionalResponse> apply(@Valid @RequestBody ArtisanApplication request,
+                                                       JwtAuthenticationToken auth) {
+        var token = auth.getToken();
+        var existing = repo.findByKeycloakUserId(token.getSubject());
+        if (existing.isPresent()) {
+            return ResponseEntity.ok(ProfessionalResponse.from(existing.get()));
+        }
+        String username = identity.username(auth);
+        String name = token.getClaimAsString("name");
+        try {
+            Professional profile = repo.saveAndFlush(Professional.builder()
+                    .name(name == null || name.isBlank() ? username : name)
+                    .username(username)
+                    .keycloakUserId(token.getSubject())
+                    .city(request.city().strip())
+                    .status("PENDING")
+                    .build());
+            return ResponseEntity.status(HttpStatus.CREATED).body(ProfessionalResponse.from(profile));
+        } catch (DataIntegrityViolationException error) {
+            return repo.findByKeycloakUserId(token.getSubject())
+                    .map(ProfessionalResponse::from)
+                    .map(ResponseEntity::ok)
+                    .orElseThrow(() -> new ConflictException(
+                            "Un profil existe déjà pour cet utilisateur."));
+        }
+    }
+
     @GetMapping
     @Operation(summary = "Lister les professionnels (filtres city, status)")
     public List<ProfessionalResponse> list(@RequestParam(required = false) String city,
-                                           @RequestParam(required = false) String status) {
+                                           @RequestParam(required = false) String status,
+                                           Authentication auth) {
         List<Professional> l;
         if (city != null) l = repo.findByCityIgnoreCase(city);
         else if (status != null) l = repo.findByStatus(status.toUpperCase());
         else l = repo.findAll();
-        return l.stream().map(ProfessionalResponse::from).toList();
+        return l.stream().filter(profile -> visible(profile, auth)).map(ProfessionalResponse::from).toList();
     }
 
     @GetMapping("/me")
@@ -45,8 +89,16 @@ public class ProfessionalController {
     }
 
     @GetMapping("/{id}")
-    public ProfessionalResponse get(@PathVariable UUID id) {
-        return ProfessionalResponse.from(find(id));
+    public ProfessionalResponse get(@PathVariable UUID id, Authentication auth) {
+        Professional profile = find(id);
+        if (!visible(profile, auth)) {
+            throw new NotFoundException("Professionnel introuvable : " + id);
+        }
+        return ProfessionalResponse.from(profile);
+    }
+
+    private boolean visible(Professional profile, Authentication auth) {
+        return profile.getKeycloakUserId() == null || "APPROVED".equals(profile.getStatus()) || identity.isAdmin(auth);
     }
 
     @PostMapping
@@ -62,7 +114,7 @@ public class ProfessionalController {
         Professional p = find(id);
         p.setName(r.name());
         p.setCity(r.city());
-        if (r.status() != null) p.setStatus(r.status().toUpperCase());
+        if (r.status() != null && p.getKeycloakUserId() == null) p.setStatus(r.status().toUpperCase());
         p.setPhone(r.phone());
         p.setEmail(r.email());
         p.setBio(r.bio());

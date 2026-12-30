@@ -50,10 +50,9 @@ package "Messaging Asynchrone" {
 }
 
 package "Persistance Polyglotte" {
-  database "MySQL 8 (3309)\ncatalogue_db" as CATDB
-  database "PostgreSQL 16 (5433)\nbooking_db" as PG
+  database "H2 File DBs\n(catalogue, booking, review)" as H2
   database "MySQL 8 (3308)\npayment_db" as MYSQL
-  database "MongoDB 7 (27018)\nfixigo_availability, review_db" as MONGO
+  database "MongoDB 7 (27018)\nfixigo_availability" as MONGO
 }
 
 USER --> FE : HTTP
@@ -72,15 +71,14 @@ MS2 ..> MS5 : OpenFeign (block slot)
 MS3 ..> MS2 : OpenFeign (verify COMPLETED)
 MS4 ..> MS2 : OpenFeign (verify booking)
 
-MS2 --> RMQ : booking.created/accepted/completed/cancelled
+MS2 --> RMQ : booking.created/accepted/completed
 MS4 --> RMQ : payment.completed/refunded
-RMQ --> MS5 : notifications et libération du créneau
-RMQ --> MS3 : booking.completed
+RMQ --> MS5 : auto notifications
 RMQ --> MS2 : mark paid=true
 
-MS1 --> CATDB
-MS2 --> PG
-MS3 --> MONGO
+MS1 --> H2
+MS2 --> H2
+MS3 --> H2
 MS4 --> MYSQL
 MS5 --> MONGO
 @enduml

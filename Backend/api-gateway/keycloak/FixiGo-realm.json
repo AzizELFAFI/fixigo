@@ -2,6 +2,8 @@
   "realm": "FixiGo",
   "enabled": true,
   "sslRequired": "none",
+  "registrationAllowed": true,
+  "defaultRoles": ["CLIENT"],
   "roles": {
     "realm": [
       { "name": "CLIENT", "description": "Client FixiGo" },

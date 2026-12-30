@@ -59,12 +59,12 @@ services:
 
   mysql:
     image: mysql:8.0
-    volumes: ["payment-data:/var/lib/mysql"]
+    container_name: fixigo-compose-mysql
     environment:
       MYSQL_ROOT_PASSWORD: root
       MYSQL_DATABASE: payment_db
     ports:
-      - "127.0.0.1:3308:3306"
+      - "3308:3306"
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot"]
       interval: 10s
@@ -77,8 +77,9 @@ services:
   mongodb:
     image: mongo:7
     volumes: ["mongo-data:/data/db"]
+    container_name: fixigo-compose-mongo
     ports:
-      - "127.0.0.1:27018:27017"
+      - "27018:27017"
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ ping: 1 }).ok"]
       interval: 10s
@@ -90,9 +91,10 @@ services:
 
   rabbitmq:
     image: rabbitmq:3-management
+    container_name: fixigo-compose-rabbitmq
     ports:
-      - "127.0.0.1:5673:5672"
-      - "127.0.0.1:15673:15672"
+      - "5673:5672"
+      - "15673:15672"
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
@@ -104,24 +106,25 @@ services:
 
   keycloak:
     image: quay.io/keycloak/keycloak:26.3.1
+    container_name: fixigo-compose-keycloak
     command: start-dev --import-realm
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: admin
       JAVA_OPTS_APPEND: "-Xmx384m -Xms192m"
     ports:
-      - "127.0.0.1:8181:8080"
+      - "8181:8080"
     volumes:
-      - keycloak-data:/opt/keycloak/data
-      - ./Backend/api-gateway/keycloak:/opt/keycloak/data/import:ro
+      - ./Backend/api-gateway/keycloak:/opt/keycloak/data/import
     restart: unless-stopped
     networks:
       - fixigo-net
 
   eureka-server:
     build: ./Backend/eureka-server
+    container_name: fixigo-compose-eureka
     ports:
-      - "127.0.0.1:8762:8761"
+      - "8762:8761"
     environment:
       JAVA_TOOL_OPTIONS: "-Xmx256m -Xms128m"
     restart: unless-stopped
@@ -130,8 +133,9 @@ services:
 
   catalogue-service:
     build: ./Backend/catalogue-service
+    container_name: fixigo-compose-catalogue
     ports:
-      - "127.0.0.1:8186:8086"
+      - "8186:8086"
     environment:
       SPRING_DATASOURCE_URL: jdbc:mysql://catalogue-mysql:3306/catalogue_db?allowPublicKeyRetrieval=true&useSSL=false
       JAVA_TOOL_OPTIONS: "-Xmx256m -Xms128m"
@@ -149,9 +153,11 @@ services:
 
   booking-service:
     build: ./Backend/booking-service
+    container_name: fixigo-compose-booking
     ports:
-      - "127.0.0.1:8187:8087"
+      - "8187:8087"
     environment:
+      FIXIGO_CATALOGUE_URL: http://catalogue-service:8086
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/booking_db
       JAVA_TOOL_OPTIONS: "-Xmx256m -Xms128m"
       EUREKA_URL: http://eureka-server:8761/eureka/
@@ -171,8 +177,9 @@ services:
 
   review-service:
     build: ./Backend/review-service
+    container_name: fixigo-compose-review
     ports:
-      - "127.0.0.1:8188:8088"
+      - "8188:8088"
     environment:
       MONGO_URI: mongodb://mongodb:27017/review_db
       JAVA_TOOL_OPTIONS: "-Xmx256m -Xms128m"
@@ -193,9 +200,11 @@ services:
 
   availability-service:
     build: ./Backend/availability-service
+    container_name: fixigo-compose-availability
     ports:
-      - "127.0.0.1:8189:8089"
+      - "8189:8089"
     environment:
+      FIXIGO_CATALOGUE_URL: http://catalogue-service:8086
       JAVA_TOOL_OPTIONS: "-Xmx256m -Xms128m"
       EUREKA_URL: http://eureka-server:8761/eureka/
       MONGO_URI: mongodb://mongodb:27017/fixigo_availability
@@ -215,8 +224,9 @@ services:
 
   payment-service:
     build: ./Backend/payment-service
+    container_name: fixigo-compose-payment
     ports:
-      - "127.0.0.1:8194:8094"
+      - "8194:8094"
     environment:
       JAVA_TOOL_OPTIONS: "-Xmx256m -Xms128m"
       SPRING_PROFILES_ACTIVE: real
@@ -240,15 +250,11 @@ services:
 
   api-gateway:
     build: ./Backend/api-gateway
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q -T 4 -O /dev/null http://127.0.0.1:9000/api/offers && wget -q -T 4 -O /dev/null http://127.0.0.1:9000/api/reviews"]
-      interval: 10s
-      timeout: 10s
-      retries: 24
-      start_period: 40s
+    container_name: fixigo-compose-gateway
     ports:
-      - "127.0.0.1:9090:9000"
+      - "9090:9000"
     environment:
+      FIXIGO_CATALOGUE_URL: http://catalogue-service:8086
       JAVA_TOOL_OPTIONS: "-Xmx256m -Xms128m"
       EUREKA_URL: http://eureka-server:8761/eureka/
       KEYCLOAK_ISSUER_URI: http://localhost:8181/realms/FixiGo
@@ -266,11 +272,11 @@ services:
       args:
         VITE_GATEWAY_URL: http://localhost:9090
         VITE_KEYCLOAK_BASE_URL: http://localhost:8181
+    container_name: fixigo-compose-frontend
     ports:
-      - "127.0.0.1:5174:80"
+      - "5174:80"
     depends_on:
-      api-gateway:
-        condition: service_healthy
+      - api-gateway
     restart: unless-stopped
     networks:
       - fixigo-net
@@ -283,5 +289,6 @@ volumes:
   mongo-data:
   booking-pg:
   catalogue-mysql-data:
-  payment-data:
-  keycloak-data:
+  catalogue-data:
+  booking-data:
+  review-data:

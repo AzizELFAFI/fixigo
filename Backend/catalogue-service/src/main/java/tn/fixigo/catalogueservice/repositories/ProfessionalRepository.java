@@ -11,5 +11,7 @@ public interface ProfessionalRepository extends JpaRepository<Professional, UUID
     List<Professional> findByCityIgnoreCase(String city);
     List<Professional> findByStatus(String status);
     Optional<Professional> findByUsernameIgnoreCase(String username);
+    Optional<Professional> findByKeycloakUserId(String keycloakUserId);
+    boolean existsByKeycloakUserIdAndStatus(String keycloakUserId, String status);
     Optional<Professional> findFirstByEmailIgnoreCase(String email);
 }
